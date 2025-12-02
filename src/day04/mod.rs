@@ -1,16 +1,16 @@
-use anyhow;
+use anyhow::{self, bail};
 use rayon;
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Display, Path};
 
 use rayon::prelude::*;
 
 #[derive(Debug)]
-struct Table {
-    h: usize,
-    w: usize,
-    data: String,
+pub struct Table {
+    pub h: usize,
+    pub w: usize,
+    pub data: String,
 }
 
 const TEST_TABLE: &str = "\
@@ -50,19 +50,69 @@ impl From<&str> for Table {
     }
 }
 
+impl std::fmt::Display for Table {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut line = 0;
+        writeln!(f, "{}\t{}", self.w, self.h)?;
+        while let Some(l) = self.data.get(line..(line + self.w)) {
+            writeln!(f, "{}", l)?;
+            line += self.w;
+        }
+        Ok(())
+    }
+}
+
 impl Table {
-    fn get(&self, i: usize, j: usize) -> Option<char> {
-        if !(0..self.w).contains(&i) || !(0..self.h).contains(&j) {
+    pub fn get(&self, i: usize, j: usize) -> Option<char> {
+        if !self.in_range(i, j) {
             return None;
         }
         self.data.chars().nth(i + j * self.w)
     }
 
-    fn check_letter(&self, l: char, i: i32, j: i32) -> bool {
+    pub fn set(&mut self, l: char, i: usize, j: usize) -> anyhow::Result<()> {
+        if !self.in_range(i, j) {
+            bail!("set out of range");
+        }
+
+        let offset = i + j * self.w;
+        self.data.replace_range(offset..offset + 1, &l.to_string());
+        Ok(())
+    }
+
+    pub fn check_letter(&self, l: char, i: i32, j: i32) -> bool {
+        if !self.in_range(i, j) {
+            return false;
+        }
         match self.get(i as usize, j as usize) {
             None => false,
             Some(l2) => l2 == l,
         }
+    }
+
+    pub fn search_letter(&self, l: char) -> Option<(usize, usize)> {
+        if let Some(index) = self.data.chars().position(|c| c == l) {
+            let i = index % self.w;
+            let j = index / self.w;
+            Some((i, j))
+        } else {
+            None
+        }
+    }
+
+    pub fn in_range<T>(&self, i: T, j: T) -> bool
+    where
+        T: TryInto<usize>,
+    {
+        let i: usize = match i.try_into() {
+            Ok(i) => i,
+            Err(_) => return false,
+        };
+        let j: usize = match j.try_into() {
+            Ok(j) => j,
+            Err(_) => return false,
+        };
+        (i < self.w) && (j < self.h)
     }
 
     // count 'XMAS' words starting fron [i,j]
