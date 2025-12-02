@@ -6,6 +6,8 @@ mod day02;
 mod day03;
 #[allow(dead_code)]
 mod day04;
+#[allow(dead_code)]
+mod day05;
 
 fn main() {
     println!("Hello, world!");
