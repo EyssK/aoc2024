@@ -1,6 +1,10 @@
-use anyhow::Context;
+use std::collections::HashSet;
 
 use super::day04::Table;
+use anyhow::Context;
+use rayon;
+
+use rayon::prelude::*;
 
 const TEST_TABLE: &str = "\
 ....#.....
@@ -16,9 +20,8 @@ const TEST_TABLE: &str = "\
 ";
 
 const WALL: char = '#';
-const PASSED: char = 'X';
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 enum Direction {
     Up,
     Down,
@@ -87,6 +90,16 @@ struct Guard {
     pos: Position,
     dir: Direction,
     t: Table,
+    visited_once: HashSet<(usize, usize)>,
+    visited_twice: HashSet<(usize, usize)>,
+    visited_thrice: HashSet<(usize, usize)>,
+}
+
+#[derive(Debug, PartialEq)]
+enum State {
+    Running,
+    Escaped,
+    Looping,
 }
 
 impl Guard {
@@ -105,6 +118,24 @@ impl Guard {
             dir: t.get(pos.0, pos.1).unwrap().try_into().unwrap(),
             pos: Position { i: pos.0, j: pos.1 },
             t,
+            visited_once: HashSet::new(),
+            visited_twice: HashSet::new(),
+            visited_thrice: HashSet::new(),
+        })
+    }
+
+    /// Add a wall on the provided hashset and return a ParallelIterator<Guard>
+    fn iter_add_wall(t: Table, v: HashSet<(usize, usize)>) -> impl ParallelIterator<Item = Self> {
+        println!("Iterating over [{}] Tables", v.len());
+        v.into_par_iter().filter_map(move |(i, j)| {
+            let mut t = t.clone();
+            let v = t.get(i, j).unwrap();
+            if (v == WALL) {
+                None
+            } else {
+                t.set(WALL, i, j);
+                Guard::new(t)
+            }
         })
     }
 
@@ -124,7 +155,8 @@ impl Guard {
         }
     }
 
-    fn step(&mut self) -> bool {
+    fn step(&mut self) -> State {
+        let pos = (self.pos.i, self.pos.j);
         match self.in_front_of() {
             Some(in_front) => {
                 if self
@@ -133,33 +165,40 @@ impl Guard {
                 {
                     // turn
                     self.dir = self.dir.turn_right();
-                    true
+                    State::Running
                 } else {
                     // step forward
-                    if let Err(e) = self.t.set(PASSED, self.pos.i, self.pos.j).context(format!(
-                        "Bad position when step forward\nForward {:?}\n{}",
-                        in_front, self
-                    )) {
-                        panic!("{}", e)
+                    // Count number of time we visited this pos
+                    // If we visited a fourth time (one per direction) -> it is looping
+                    if self.visited_thrice.contains(&pos) {
+                        return State::Looping;
+                    } else if self.visited_twice.contains(&pos) {
+                        self.visited_thrice.insert(pos);
+                    } else if self.visited_once.contains(&pos) {
+                        self.visited_twice.insert(pos);
+                    } else {
+                        self.visited_once.insert(pos);
                     }
+
                     self.pos = in_front;
-                    true
+                    State::Running
                 }
             }
             None => {
-                self.t
-                    .set(PASSED, self.pos.i, self.pos.j)
-                    .unwrap_or_else(|_| panic!("Bad position on the edge\n{}", self));
-                false
+                self.visited_once.insert(pos);
+                State::Escaped
             }
         }
     }
 
-    /// step until guard is out
-    pub fn run(&mut self) {
+    /// step until guard is out or looping
+    pub fn run(&mut self) -> State {
         loop {
-            if !self.step() {
-                break;
+            let state = self.step();
+            match state {
+                State::Running => continue,
+                State::Escaped => return State::Escaped,
+                State::Looping => return State::Looping,
             }
         }
     }
@@ -173,11 +212,13 @@ impl std::fmt::Display for Guard {
 }
 
 mod test {
-    use std::path::Path;
+    use std::{fs::File, io::Read, path::Path};
+
+    use rayon::iter::ParallelIterator;
 
     use crate::{
         day04::Table,
-        day06::{Guard, PASSED, TEST_TABLE},
+        day06::{Guard, State, TEST_TABLE},
     };
 
     #[test]
@@ -188,7 +229,7 @@ mod test {
 
         g.run();
         println!("{}", g.t);
-        let res = g.t.data.chars().filter(|l| *l == PASSED).count();
+        let res = g.visited_once.len();
         println!("{}", res);
     }
 
@@ -197,7 +238,35 @@ mod test {
         let t = Table::try_from(Path::new("./src/day06/input")).unwrap();
         let mut g = Guard::new(t).expect("Cannot find initial guard position");
         g.run();
-        let res = g.t.data.chars().filter(|l| *l == PASSED).count();
+        let res = g.visited_once.len();
         println!("{}", res);
+    }
+
+    #[test]
+    fn test_table_part2() {
+        let t = Table::from(TEST_TABLE);
+        // run once to get all visited positions
+        let mut g = Guard::new(t.clone()).expect("Cannot find initial guard position");
+        g.run();
+
+        let res = Guard::iter_add_wall(t, g.visited_once)
+            .map(|mut g| g.run())
+            .filter(|s| *s == State::Looping)
+            .count();
+        println!("{:?}", res);
+    }
+
+    #[test]
+    fn part2() {
+        let t = Table::try_from(Path::new("./src/day06/input")).unwrap();
+        // run once to get all visited positions
+        let mut g = Guard::new(t.clone()).expect("Cannot find initial guard position");
+        g.run();
+
+        let res = Guard::iter_add_wall(t, g.visited_once)
+            .map(|mut g| g.run())
+            .filter(|s| *s == State::Looping)
+            .count();
+        println!("{:?}", res);
     }
 }

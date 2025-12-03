@@ -6,7 +6,7 @@ use std::path::{Display, Path};
 
 use rayon::prelude::*;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Table {
     pub h: usize,
     pub w: usize,
