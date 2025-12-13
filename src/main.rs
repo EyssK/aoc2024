@@ -12,6 +12,8 @@ mod day05;
 mod day06;
 #[allow(unused, dead_code)]
 mod day07;
+#[allow(unused, dead_code)]
+mod day08;
 
 fn main() {
     println!("Hello, world!");
